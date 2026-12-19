@@ -1,0 +1,1218 @@
+<!DOCTYPE html>
+<html lang="id" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0, user-scalable=no" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Salin & Buang" />
+  <meta name="theme-color" content="#09090b" id="metaThemeColor" />
+  <title>Salin & Buang — Clipboard Queue</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+          },
+          colors: {
+            emerald: {
+              450: '#10b981',
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    /* Pengaturan dasar & safe area untuk iPhone/Android */
+    :root {
+      --sat: env(safe-area-inset-top, 0px);
+      --sab: env(safe-area-inset-bottom, 0px);
+    }
+
+    html, body {
+      height: 100%;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+      overscroll-behavior-y: none;
+    }
+
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    }
+
+    /* Ruang aman atas & bawah */
+    .safe-top {
+      padding-top: max(12px, var(--sat));
+    }
+
+    .safe-bottom {
+      padding-bottom: max(16px, var(--sab));
+    }
+
+    /* Scrollbar halus */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(113, 113, 122, 0.35);
+      border-radius: 9999px;
+    }
+
+    /* Animasi saat item disalin & dibuang */
+    @keyframes slideOutUpFade {
+      0% {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+      }
+      100% {
+        opacity: 0;
+        transform: translateY(-22px) scale(0.96);
+      }
+    }
+
+    @keyframes popIn {
+      0% {
+        opacity: 0;
+        transform: translateY(14px) scale(0.97);
+      }
+      100% {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+      }
+    }
+
+    @keyframes flashGreen {
+      0% {
+        box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.75);
+        filter: brightness(1.18);
+      }
+      100% {
+        box-shadow: 0 0 0 18px rgba(16, 185, 129, 0);
+        filter: brightness(1);
+      }
+    }
+
+    .anim-slide-out {
+      animation: slideOutUpFade 0.17s ease-out forwards;
+    }
+
+    .anim-pop-in {
+      animation: popIn 0.22s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    .btn-flash {
+      animation: flashGreen 0.35s ease-out;
+    }
+
+    /* Efek tekan responsif di layar sentuh */
+    .giant-btn {
+      transition: transform 0.08s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+      touch-action: manipulation;
+    }
+    .giant-btn:active:not(:disabled) {
+      transform: scale(0.975);
+    }
+
+    /* Toast transition */
+    #toast {
+      transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease;
+    }
+  </style>
+</head>
+<body class="bg-zinc-100 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100 transition-colors duration-200 overflow-x-hidden">
+
+  <!-- Container utama: full width di HP, terpusat rapi maks 520px di laptop -->
+  <div class="mx-auto flex min-h-[100dvh] w-full max-w-[520px] flex-col bg-white dark:bg-zinc-950 md:border-x md:border-zinc-200 md:dark:border-zinc-800/80 shadow-sm relative">
+
+    <!-- Toast Notifikasi di Atas -->
+    <div id="toast" class="pointer-events-none fixed left-1/2 top-4 z-50 -translate-x-1/2 -translate-y-4 opacity-0 w-[92%] max-w-[440px]">
+      <div id="toastInner" class="flex items-center gap-2.5 rounded-2xl border border-emerald-500/30 bg-zinc-900/95 px-4 py-3 text-sm font-medium text-white shadow-xl backdrop-blur-md dark:bg-zinc-800/95">
+        <span id="toastIcon" class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-500/20 text-emerald-400">
+          <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+          </svg>
+        </span>
+        <span id="toastText" class="truncate">Berhasil disalin</span>
+      </div>
+    </div>
+
+    <!-- Header & Navigasi Tab -->
+    <header class="sticky top-0 z-30 border-b border-zinc-200 bg-white/90 px-4 pb-3 backdrop-blur-md dark:border-zinc-800/80 dark:bg-zinc-950/90 safe-top">
+      <div class="mb-3 flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-500 text-zinc-950 shadow-sm">
+            <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.4">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3" />
+            </svg>
+          </div>
+          <div class="truncate">
+            <h1 class="text-base font-extrabold tracking-tight leading-tight">Salin & Buang</h1>
+            <p class="text-[11px] font-medium text-zinc-500 dark:text-zinc-400 leading-tight">Clipboard Queue</p>
+          </div>
+        </div>
+
+        <!-- Toggle Mode Gelap / Terang -->
+        <button id="themeToggle" type="button" aria-label="Ganti tema" title="Ganti mode gelap/terang" class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-zinc-200 bg-zinc-100 text-zinc-700 transition hover:bg-zinc-200 active:scale-95 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800">
+          <!-- Icon Matahari (muncul saat dark mode) -->
+          <svg id="iconSun" class="hidden h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" />
+          </svg>
+          <!-- Icon Bulan (muncul saat light mode) -->
+          <svg id="iconMoon" class="hidden h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
+          </svg>
+        </button>
+      </div>
+
+      <!-- 3 Tab Navigasi Ringkas -->
+      <nav class="grid grid-cols-3 gap-1.5 rounded-2xl bg-zinc-100 p-1 dark:bg-zinc-900" role="tablist">
+        <button type="button" data-tab="salin" class="tab-btn flex items-center justify-center gap-1.5 rounded-xl py-2 px-2 text-xs font-bold transition" role="tab">
+          <svg class="h-3.5 w-3.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.3">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+          </svg>
+          <span>Salin</span>
+        </button>
+        <button type="button" data-tab="input" class="tab-btn flex items-center justify-center gap-1.5 rounded-xl py-2 px-2 text-xs font-bold transition" role="tab">
+          <svg class="h-3.5 w-3.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.3">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
+          </svg>
+          <span>Input Data</span>
+        </button>
+        <button type="button" data-tab="daftar" class="tab-btn flex items-center justify-center gap-1.5 rounded-xl py-2 px-2 text-xs font-bold transition" role="tab">
+          <svg class="h-3.5 w-3.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.3">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h10" />
+          </svg>
+          <span>Daftar</span>
+          <span id="tabQueueBadge" class="hidden rounded-full bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400">0</span>
+        </button>
+      </nav>
+    </header>
+
+    <!-- Konten Utama -->
+    <main class="flex flex-1 flex-col px-4 pt-4 safe-bottom">
+
+      <!-- ================= TAB 1: SALIN (HALAMAN UTAMA) ================= -->
+      <section id="panel-salin" class="tab-panel flex flex-1 flex-col justify-between gap-4">
+        
+        <!-- Bagian Atas: Bar Progres + Penghitung -->
+        <div class="space-y-2">
+          <div class="flex items-center justify-between text-xs font-semibold">
+            <div class="flex items-center gap-2 text-zinc-600 dark:text-zinc-400">
+              <span>Tersisa: <strong id="statRemaining" class="text-zinc-900 dark:text-white">0</strong></span>
+              <span class="text-zinc-300 dark:text-zinc-700">|</span>
+              <span>Selesai: <strong id="statDone" class="text-emerald-600 dark:text-emerald-400">0</strong> / <span id="statTotal">0</span></span>
+            </div>
+            <span id="statPercent" class="rounded-full bg-zinc-100 px-2 py-0.5 text-[11px] font-bold text-zinc-600 dark:bg-zinc-900 dark:text-zinc-300">0%</span>
+          </div>
+          <div class="h-2 w-full overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
+            <div id="progressBar" class="h-full w-0 rounded-full bg-emerald-500 transition-all duration-300 ease-out"></div>
+          </div>
+        </div>
+
+        <!-- Bagian Tengah: Kartu Item Berikutnya -->
+        <div id="currentCardWrapper" class="flex flex-1 flex-col items-center justify-center py-2">
+          <!-- State 1: Ada Item di Antrean -->
+          <div id="activeItemCard" class="hidden w-full rounded-3xl border border-zinc-200 bg-zinc-50 p-6 text-center shadow-sm dark:border-zinc-800 dark:bg-zinc-900/90 transition-all">
+            <div class="mb-3 inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+              <span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
+              Item Berikutnya
+            </div>
+            <div id="currentItemText" class="break-words text-3xl font-extrabold tracking-tight text-zinc-900 dark:text-white leading-snug select-all min-h-[3.2rem] flex items-center justify-center">
+              -
+            </div>
+            <div id="nextPreviewText" class="mt-4 truncate rounded-xl bg-zinc-200/60 px-3 py-2 text-xs font-medium text-zinc-600 dark:bg-zinc-800/80 dark:text-zinc-400">
+              Selanjutnya: -
+            </div>
+          </div>
+
+          <!-- State 2: Antrean Kosong / Selesai -->
+          <div id="emptyStateCard" class="w-full rounded-3xl border border-dashed border-zinc-300 bg-zinc-50/70 p-7 text-center dark:border-zinc-800 dark:bg-zinc-900/50">
+            <div class="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+              <svg id="emptyStateIcon" class="h-7 w-7" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+              </svg>
+            </div>
+            <h2 id="emptyStateTitle" class="text-lg font-extrabold text-zinc-900 dark:text-white">Antrean Masih Kosong</h2>
+            <p id="emptyStateDesc" class="mt-1.5 text-sm text-zinc-500 dark:text-zinc-400">
+              Tempel daftar teks atau upload file <strong>.txt</strong> untuk mulai menyalin satu per satu dengan cepat.
+            </p>
+            <div class="mt-5 flex flex-col gap-2.5">
+              <button type="button" id="btnGoInput" class="w-full rounded-2xl bg-emerald-500 px-4 py-3.5 text-sm font-bold text-zinc-950 shadow-sm transition hover:bg-emerald-400 active:scale-[0.98]">
+                Tempel / Upload .txt
+              </button>
+              <button type="button" id="btnRepeatHistory" class="hidden w-full rounded-2xl border border-zinc-300 bg-white px-4 py-3 text-sm font-bold text-zinc-800 transition hover:bg-zinc-100 active:scale-[0.98] dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700">
+                Ulangi dari Riwayat
+              </button>
+              <button type="button" id="btnLoadDemo" class="w-full rounded-2xl border border-zinc-200 bg-transparent px-4 py-2.5 text-xs font-semibold text-zinc-500 transition hover:bg-zinc-200/60 hover:text-zinc-800 dark:border-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200">
+                Coba Data Contoh (budi, raya, ibnu)
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Bagian Bawah: Tombol Sekunder + Tombol Aksi Raksasa -->
+        <div class="space-y-3 pt-1">
+          <!-- Baris Tombol Sekunder -->
+          <div class="grid grid-cols-3 gap-2">
+            <button type="button" id="btnUndo" disabled class="flex flex-col items-center justify-center gap-1 rounded-2xl border border-zinc-200 bg-zinc-50 py-2.5 px-1 text-[11px] font-bold text-zinc-700 transition hover:bg-zinc-100 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800">
+              <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6" />
+              </svg>
+              <span>Undo</span>
+            </button>
+            <button type="button" id="btnRecopyLast" disabled class="flex flex-col items-center justify-center gap-1 rounded-2xl border border-zinc-200 bg-zinc-50 py-2.5 px-1 text-[11px] font-bold text-zinc-700 transition hover:bg-zinc-100 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800">
+              <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M8 7v8a2 2 0 002 2h6M8 7V5a2 2 0 012-2h4.586a1 1 0 01.707.293l4.414 4.414a1 1 0 01.293.707V15a2 2 0 01-2 2h-2M8 7H6a2 2 0 00-2 2v10a2 2 0 002 2h8a2 2 0 002-2v-2" />
+              </svg>
+              <span>Salin Ulang</span>
+            </button>
+            <button type="button" id="btnSkip" disabled class="flex flex-col items-center justify-center gap-1 rounded-2xl border border-zinc-200 bg-zinc-50 py-2.5 px-1 text-[11px] font-bold text-zinc-700 transition hover:bg-zinc-100 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800">
+              <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M13 5l7 7-7 7M5 5l7 7-7 7" />
+              </svg>
+              <span>Lewati</span>
+            </button>
+          </div>
+
+          <!-- Tombol Aksi Raksasa -->
+          <button type="button" id="btnCopyRemove" disabled class="giant-btn flex min-h-[122px] w-full flex-col items-center justify-center gap-1.5 rounded-3xl bg-emerald-500 px-5 py-5 text-zinc-950 shadow-lg shadow-emerald-500/20 hover:bg-emerald-400 disabled:cursor-not-allowed disabled:bg-zinc-200 disabled:text-zinc-400 disabled:shadow-none dark:disabled:bg-zinc-800 dark:disabled:text-zinc-600">
+            <span class="flex items-center gap-2 text-2xl font-extrabold tracking-tight">
+              <svg class="h-6 w-6 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.8">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2" />
+              </svg>
+              SALIN &amp; HAPUS
+            </span>
+            <span id="giantBtnSublabel" class="max-w-full truncate text-xs font-semibold opacity-80">
+              Belum ada data di antrean
+            </span>
+          </button>
+
+          <!-- Hint kecil shortcut desktop -->
+          <p class="hidden text-center text-[11px] font-medium text-zinc-400 dark:text-zinc-500 md:block">
+            Shortcut laptop: <kbd class="rounded bg-zinc-200 px-1.5 py-0.5 text-[10px] font-bold text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">Spasi</kbd> / <kbd class="rounded bg-zinc-200 px-1.5 py-0.5 text-[10px] font-bold text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">Enter</kbd> untuk Salin &amp; Hapus • <kbd class="rounded bg-zinc-200 px-1.5 py-0.5 text-[10px] font-bold text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">Ctrl+Z</kbd> untuk Undo
+          </p>
+        </div>
+      </section>
+
+      <!-- ================= TAB 2: INPUT DATA ================= -->
+      <section id="panel-input" class="tab-panel hidden flex-1 flex-col gap-4 pb-4">
+        <!-- Upload File .txt -->
+        <div>
+          <input type="file" id="fileInput" accept=".txt,text/plain" class="hidden" />
+          <label for="fileInput" class="flex w-full cursor-pointer items-center justify-center gap-2.5 rounded-2xl border-2 border-dashed border-emerald-500/50 bg-emerald-500/10 px-4 py-3.5 text-sm font-bold text-emerald-700 transition hover:bg-emerald-500/15 active:scale-[0.99] dark:text-emerald-400">
+            <svg class="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+            </svg>
+            <span>Upload File .txt</span>
+          </label>
+          <p id="fileNameInfo" class="mt-1.5 hidden text-center text-xs font-medium text-zinc-500 dark:text-zinc-400"></p>
+        </div>
+
+        <!-- Textarea Daftar Data -->
+        <div class="flex flex-col gap-1.5">
+          <div class="flex items-center justify-between">
+            <label for="rawTextInput" class="text-xs font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">Daftar Teks</label>
+            <span id="detectedCountBadge" class="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-400">
+              Terdeteksi 0 item
+            </span>
+          </div>
+          <textarea id="rawTextInput" rows="8" placeholder="budi&#10;raya&#10;ibnu" class="w-full resize-y rounded-2xl border border-zinc-200 bg-zinc-50 p-3.5 text-sm font-medium text-zinc-900 placeholder-zinc-400 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-zinc-800 dark:bg-zinc-900 dark:text-white dark:placeholder-zinc-600"></textarea>
+        </div>
+
+        <!-- Pemisah & Opsi -->
+        <div class="space-y-3 rounded-2xl border border-zinc-200 bg-zinc-50 p-3.5 dark:border-zinc-800 dark:bg-zinc-900/70">
+          <div>
+            <p class="mb-2 text-xs font-bold text-zinc-600 dark:text-zinc-400">Pemisah Data</p>
+            <div class="grid grid-cols-3 gap-1.5">
+              <button type="button" data-sep="newline" class="sep-btn rounded-xl px-2 py-2 text-xs font-bold transition">Enter / Baris</button>
+              <button type="button" data-sep="comma" class="sep-btn rounded-xl px-2 py-2 text-xs font-bold transition">Koma (,)</button>
+              <button type="button" data-sep="semicolon" class="sep-btn rounded-xl px-2 py-2 text-xs font-bold transition">Titik Koma (;)</button>
+            </div>
+          </div>
+
+          <div class="space-y-2 pt-1 border-t border-zinc-200 dark:border-zinc-800">
+            <label class="flex cursor-pointer items-center gap-2.5 text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+              <input type="checkbox" id="optClean" checked class="h-4 w-4 rounded border-zinc-300 text-emerald-500 focus:ring-emerald-500" />
+              <span>Bersihkan spasi &amp; baris kosong</span>
+            </label>
+            <label class="flex cursor-pointer items-center gap-2.5 text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+              <input type="checkbox" id="optDedupe" class="h-4 w-4 rounded border-zinc-300 text-emerald-500 focus:ring-emerald-500" />
+              <span>Hapus data duplikat</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Tombol Aksi Tambah / Ganti -->
+        <div class="mt-auto grid grid-cols-1 gap-2.5 pt-1">
+          <button type="button" id="btnAppendQueue" class="w-full rounded-2xl bg-emerald-500 px-4 py-3.5 text-sm font-extrabold text-zinc-950 shadow-sm transition hover:bg-emerald-400 active:scale-[0.98]">
+            Tambahkan ke Antrean
+          </button>
+          <button type="button" id="btnReplaceQueue" class="w-full rounded-2xl border border-zinc-300 bg-white px-4 py-3 text-sm font-bold text-zinc-800 transition hover:bg-zinc-100 active:scale-[0.98] dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700">
+            Ganti Semua Antrean
+          </button>
+        </div>
+      </section>
+
+      <!-- ================= TAB 3: DAFTAR & RIWAYAT ================= -->
+      <section id="panel-daftar" class="tab-panel hidden flex-1 flex-col gap-3 pb-4">
+        <!-- Sub-segmen Antrean / Riwayat -->
+        <div class="grid grid-cols-2 gap-1.5 rounded-2xl bg-zinc-100 p-1 dark:bg-zinc-900">
+          <button type="button" id="subTabQueue" class="rounded-xl py-2 text-xs font-bold transition">
+            Antrean Aktif (<span id="countQueueLabel">0</span>)
+          </button>
+          <button type="button" id="subTabHistory" class="rounded-xl py-2 text-xs font-bold transition">
+            Riwayat Selesai (<span id="countHistoryLabel">0</span>)
+          </button>
+        </div>
+
+        <!-- Panel Antrean Aktif -->
+        <div id="viewQueue" class="flex flex-1 flex-col gap-3">
+          <div class="flex items-center gap-2">
+            <div class="relative flex-1">
+              <svg class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+              </svg>
+              <input type="search" id="searchQueueInput" placeholder="Cari di antrean..." class="w-full rounded-xl border border-zinc-200 bg-zinc-50 py-2 pl-9 pr-3 text-xs font-medium text-zinc-900 outline-none focus:border-emerald-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-white" />
+            </div>
+            <button type="button" id="btnClearQueue" class="shrink-0 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-bold text-red-600 transition hover:bg-red-100 active:scale-95 dark:border-red-900/50 dark:bg-red-950/50 dark:text-red-400">
+              Bersihkan
+            </button>
+          </div>
+
+          <div id="queueListContainer" class="flex flex-1 flex-col gap-2 overflow-y-auto max-h-[54vh] pr-0.5">
+            <!-- Diisi lewat JS -->
+          </div>
+        </div>
+
+        <!-- Panel Riwayat Selesai -->
+        <div id="viewHistory" class="hidden flex-1 flex-col gap-3">
+          <div class="grid grid-cols-2 gap-2">
+            <button type="button" id="btnRestoreAllHistory" class="rounded-xl bg-emerald-500/15 px-3 py-2 text-xs font-bold text-emerald-700 transition hover:bg-emerald-500/25 active:scale-95 dark:text-emerald-400">
+              Kembalikan Semua
+            </button>
+            <button type="button" id="btnDownloadRemaining" class="rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs font-bold text-zinc-700 transition hover:bg-zinc-100 active:scale-95 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800">
+              Download Sisa (.txt)
+            </button>
+          </div>
+
+          <div id="historyListContainer" class="flex flex-1 flex-col gap-2 overflow-y-auto max-h-[54vh] pr-0.5">
+            <!-- Diisi lewat JS -->
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Modal Konfirmasi Kustom (pengganti alert/confirm native) -->
+    <div id="confirmModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+      <div class="w-full max-w-[360px] rounded-3xl border border-zinc-200 bg-white p-5 shadow-2xl dark:border-zinc-800 dark:bg-zinc-900">
+        <h3 id="confirmTitle" class="text-base font-extrabold text-zinc-900 dark:text-white">Konfirmasi</h3>
+        <p id="confirmMessage" class="mt-2 text-sm text-zinc-600 dark:text-zinc-400">Apakah kamu yakin?</p>
+        <div class="mt-5 grid grid-cols-2 gap-2.5">
+          <button type="button" id="confirmCancelBtn" class="rounded-xl border border-zinc-200 bg-zinc-100 px-3 py-2.5 text-sm font-bold text-zinc-700 transition hover:bg-zinc-200 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700">
+            Batal
+          </button>
+          <button type="button" id="confirmOkBtn" class="rounded-xl bg-emerald-500 px-3 py-2.5 text-sm font-bold text-zinc-950 transition hover:bg-emerald-400">
+            Ya, Lanjutkan
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      const STORAGE_KEY = 'salin_dan_buang_state_v1';
+
+      // State utama aplikasi
+      let state = {
+        queue: [],
+        history: [], // { text: string, time: string }
+        totalInitial: 0,
+        theme: 'dark',
+        separator: 'newline'
+      };
+
+      let activeTab = 'salin';
+      let activeSubTab = 'queue';
+      let isProcessingTap = false;
+      let toastTimer = null;
+      let confirmCallback = null;
+
+      // Helper ambil elemen
+      const $ = (id) => document.getElementById(id);
+
+      // Muat state dari localStorage dengan aman
+      function loadState() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed.queue)) state.queue = parsed.queue;
+            if (Array.isArray(parsed.history)) state.history = parsed.history;
+            if (typeof parsed.totalInitial === 'number') state.totalInitial = parsed.totalInitial;
+            if (parsed.theme === 'light' || parsed.theme === 'dark') state.theme = parsed.theme;
+            if (['newline', 'comma', 'semicolon'].includes(parsed.separator)) state.separator = parsed.separator;
+          }
+        } catch (err) {
+          console.warn('Gagal memuat localStorage:', err);
+        }
+      }
+
+      // Simpan state ke localStorage dengan aman
+      function saveState() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        } catch (err) {
+          console.warn('Gagal menyimpan localStorage:', err);
+        }
+      }
+
+      // Terapkan tema gelap / terang
+      function applyTheme() {
+        const html = document.documentElement;
+        const metaTheme = $('metaThemeColor');
+        if (state.theme === 'dark') {
+          html.classList.add('dark');
+          $('iconSun').classList.remove('hidden');
+          $('iconMoon').classList.add('hidden');
+          if (metaTheme) metaTheme.setAttribute('content', '#09090b');
+        } else {
+          html.classList.remove('dark');
+          $('iconSun').classList.add('hidden');
+          $('iconMoon').classList.remove('hidden');
+          if (metaTheme) metaTheme.setAttribute('content', '#ffffff');
+        }
+      }
+
+      // Notifikasi toast
+      function showToast(message, isError = false) {
+        const toast = $('toast');
+        const inner = $('toastInner');
+        const icon = $('toastIcon');
+        $('toastText').textContent = message;
+
+        if (isError) {
+          inner.className = 'flex items-center gap-2.5 rounded-2xl border border-red-500/40 bg-zinc-900/95 px-4 py-3 text-sm font-medium text-white shadow-xl backdrop-blur-md dark:bg-zinc-800/95';
+          icon.className = 'flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-red-500/20 text-red-400';
+          icon.innerHTML = '<svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>';
+        } else {
+          inner.className = 'flex items-center gap-2.5 rounded-2xl border border-emerald-500/30 bg-zinc-900/95 px-4 py-3 text-sm font-medium text-white shadow-xl backdrop-blur-md dark:bg-zinc-800/95';
+          icon.className = 'flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-500/20 text-emerald-400';
+          icon.innerHTML = '<svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>';
+        }
+
+        toast.classList.remove('-translate-y-4', 'opacity-0');
+        toast.classList.add('translate-y-0', 'opacity-100');
+
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          toast.classList.add('-translate-y-4', 'opacity-0');
+          toast.classList.remove('translate-y-0', 'opacity-100');
+        }, 1800);
+      }
+
+      // Modal konfirmasi kustom
+      function openConfirm(title, message, onConfirm) {
+        $('confirmTitle').textContent = title;
+        $('confirmMessage').textContent = message;
+        confirmCallback = onConfirm;
+        const modal = $('confirmModal');
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+      }
+
+      function closeConfirm() {
+        const modal = $('confirmModal');
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+        confirmCallback = null;
+      }
+
+      // Format jam singkat (mis. 14:25)
+      function getTimeString() {
+        const now = new Date();
+        return now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+      }
+
+      // Potong label panjang agar rapi di toast/sublabel
+      function shortText(text, max = 28) {
+        if (!text) return '';
+        return text.length > max ? text.slice(0, max) + '…' : text;
+      }
+
+      // Fungsi copy tangguh: Clipboard API -> fallback textarea + execCommand
+      async function copyToClipboard(text) {
+        // 1. Coba Clipboard API modern
+        if (navigator.clipboard && window.isSecureContext) {
+          try {
+            await navigator.clipboard.writeText(text);
+            return true;
+          } catch (e) {
+            // Lanjut ke fallback
+          }
+        }
+
+        // 2. Fallback textarea sementara + execCommand('copy')
+        try {
+          const ta = document.createElement('textarea');
+          ta.value = text;
+          ta.setAttribute('readonly', '');
+          ta.style.position = 'fixed';
+          ta.style.top = '-9999px';
+          ta.style.left = '-9999px';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+
+          // Kompatibilitas iOS
+          const range = document.createRange();
+          range.selectNodeContents(ta);
+          const selection = window.getSelection();
+          if (selection) {
+            selection.removeAllRanges();
+            selection.addRange(range);
+          }
+          ta.select();
+          ta.setSelectionRange(0, text.length);
+
+          const ok = document.execCommand('copy');
+          document.body.removeChild(ta);
+          return ok;
+        } catch (err) {
+          console.error('Copy fallback gagal:', err);
+          return false;
+        }
+      }
+
+      // Parse teks input sesuai pemisah & opsi
+      function parseInputText(raw) {
+        let normalized = (raw || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+        let parts = [];
+
+        if (state.separator === 'newline') {
+          parts = normalized.split('\n');
+        } else if (state.separator === 'comma') {
+          parts = normalized.split(',');
+        } else if (state.separator === 'semicolon') {
+          parts = normalized.split(';');
+        }
+
+        const clean = $('optClean').checked;
+        const dedupe = $('optDedupe').checked;
+
+        if (clean) {
+          parts = parts.map((p) => p.trim()).filter((p) => p.length > 0);
+        } else {
+          parts = parts.filter((p) => p.length > 0);
+        }
+
+        if (dedupe) {
+          const seen = new Set();
+          parts = parts.filter((p) => {
+            if (seen.has(p)) return false;
+            seen.add(p);
+            return true;
+          });
+        }
+
+        return parts;
+      }
+
+      // Update live counter di tab Input
+      function updateDetectedCount() {
+        const items = parseInputText($('rawTextInput').value);
+        $('detectedCountBadge').textContent = `Terdeteksi ${items.length} item`;
+      }
+
+      // Sinkronisasi tampilan tombol pemisah
+      function updateSepButtons() {
+        document.querySelectorAll('.sep-btn').forEach((btn) => {
+          const isSelected = btn.dataset.sep === state.separator;
+          if (isSelected) {
+            btn.className = 'sep-btn rounded-xl bg-emerald-500 px-2 py-2 text-xs font-bold text-zinc-950 transition shadow-sm';
+          } else {
+            btn.className = 'sep-btn rounded-xl bg-white px-2 py-2 text-xs font-bold text-zinc-600 transition hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700';
+          }
+        });
+      }
+
+      // Pindah tab utama
+      function switchTab(tabName) {
+        activeTab = tabName;
+        document.querySelectorAll('.tab-panel').forEach((p) => p.classList.add('hidden'));
+        const target = $(`panel-${tabName}`);
+        if (target) target.classList.remove('hidden');
+
+        document.querySelectorAll('.tab-btn').forEach((btn) => {
+          const isActive = btn.dataset.tab === tabName;
+          if (isActive) {
+            btn.className = 'tab-btn flex items-center justify-center gap-1.5 rounded-xl bg-white py-2 px-2 text-xs font-extrabold text-zinc-900 shadow-sm transition dark:bg-zinc-800 dark:text-white';
+          } else {
+            btn.className = 'tab-btn flex items-center justify-center gap-1.5 rounded-xl py-2 px-2 text-xs font-bold text-zinc-500 transition hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200';
+          }
+        });
+
+        if (tabName === 'daftar') {
+          renderLists();
+        } else if (tabName === 'input') {
+          updateDetectedCount();
+        }
+      }
+
+      // Switch sub-tab Antrean / Riwayat
+      function switchSubTab(sub) {
+        activeSubTab = sub;
+        if (sub === 'queue') {
+          $('viewQueue').classList.remove('hidden');
+          $('viewHistory').classList.add('hidden');
+          $('subTabQueue').className = 'rounded-xl bg-white py-2 text-xs font-extrabold text-zinc-900 shadow-sm transition dark:bg-zinc-800 dark:text-white';
+          $('subTabHistory').className = 'rounded-xl py-2 text-xs font-bold text-zinc-500 transition hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200';
+        } else {
+          $('viewQueue').classList.add('hidden');
+          $('viewHistory').classList.remove('hidden');
+          $('subTabHistory').className = 'rounded-xl bg-white py-2 text-xs font-extrabold text-zinc-900 shadow-sm transition dark:bg-zinc-800 dark:text-white';
+          $('subTabQueue').className = 'rounded-xl py-2 text-xs font-bold text-zinc-500 transition hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200';
+        }
+      }
+
+      // Hitung & render tampilan Tab Salin
+      function renderMainView() {
+        const remaining = state.queue.length;
+        const done = state.history.length;
+        const total = Math.max(state.totalInitial, remaining + done);
+        const percent = total > 0 ? Math.round((done / total) * 100) : 0;
+
+        $('statRemaining').textContent = remaining;
+        $('statDone').textContent = done;
+        $('statTotal').textContent = total;
+        $('statPercent').textContent = `${percent}%`;
+        $('progressBar').style.width = `${percent}%`;
+
+        // Badge jumlah di tab Daftar
+        const badge = $('tabQueueBadge');
+        if (remaining > 0) {
+          badge.textContent = remaining;
+          badge.classList.remove('hidden');
+        } else {
+          badge.classList.add('hidden');
+        }
+
+        $('countQueueLabel').textContent = remaining;
+        $('countHistoryLabel').textContent = done;
+
+        const hasQueue = remaining > 0;
+        const hasHistory = done > 0;
+
+        // Tombol sekunder
+        $('btnUndo').disabled = !hasHistory;
+        $('btnRecopyLast').disabled = !hasHistory;
+        $('btnSkip').disabled = remaining < 2;
+
+        // Tombol raksasa
+        const giantBtn = $('btnCopyRemove');
+        giantBtn.disabled = !hasQueue;
+
+        if (hasQueue) {
+          const current = state.queue[0];
+          $('activeItemCard').classList.remove('hidden');
+          $('emptyStateCard').classList.add('hidden');
+
+          const textEl = $('currentItemText');
+          textEl.textContent = current;
+
+          // Sesuaikan ukuran huruf otomatis untuk teks panjang
+          if (current.length > 60) {
+            textEl.className = 'break-words text-lg font-bold tracking-tight text-zinc-900 dark:text-white leading-snug select-all min-h-[3.2rem] flex items-center justify-center';
+          } else if (current.length > 28) {
+            textEl.className = 'break-words text-xl font-extrabold tracking-tight text-zinc-900 dark:text-white leading-snug select-all min-h-[3.2rem] flex items-center justify-center';
+          } else {
+            textEl.className = 'break-words text-3xl font-extrabold tracking-tight text-zinc-900 dark:text-white leading-snug select-all min-h-[3.2rem] flex items-center justify-center';
+          }
+
+          const nextItems = state.queue.slice(1, 3);
+          if (nextItems.length > 0) {
+            $('nextPreviewText').textContent = 'Selanjutnya: ' + nextItems.map((x) => shortText(x, 22)).join(' • ');
+          } else {
+            $('nextPreviewText').textContent = 'Ini item terakhir di antrean';
+          }
+
+          $('giantBtnSublabel').textContent = `Salin "${shortText(current, 26)}" lalu buang`;
+        } else {
+          $('activeItemCard').classList.add('hidden');
+          $('emptyStateCard').classList.remove('hidden');
+          $('giantBtnSublabel').textContent = 'Belum ada data di antrean';
+
+          if (hasHistory) {
+            $('emptyStateTitle').textContent = 'Semua Item Selesai!';
+            $('emptyStateDesc').textContent = `Mantap, ${done} item sudah disalin & dibuang dari antrean.`;
+            $('btnRepeatHistory').classList.remove('hidden');
+          } else {
+            $('emptyStateTitle').textContent = 'Antrean Masih Kosong';
+            $('emptyStateDesc').innerHTML = 'Tempel daftar teks atau upload file <strong>.txt</strong> untuk mulai menyalin satu per satu dengan cepat.';
+            $('btnRepeatHistory').classList.add('hidden');
+          }
+        }
+      }
+
+      // Render daftar Antrean & Riwayat
+      function renderLists() {
+        const query = ($('searchQueueInput').value || '').trim().toLowerCase();
+        const queueContainer = $('queueListContainer');
+        queueContainer.innerHTML = '';
+
+        const filteredQueue = state.queue
+          .map((item, idx) => ({ item, idx }))
+          .filter((entry) => !query || entry.item.toLowerCase().includes(query));
+
+        if (filteredQueue.length === 0) {
+          queueContainer.innerHTML = `<div class="rounded-2xl border border-dashed border-zinc-200 p-6 text-center text-xs font-medium text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">${query ? 'Tidak ada item yang cocok dengan pencarian.' : 'Antrean aktif kosong.'}</div>`;
+        } else {
+          filteredQueue.forEach(({ item, idx }) => {
+            const row = document.createElement('div');
+            row.className = 'flex items-center gap-2 rounded-2xl border border-zinc-200 bg-zinc-50 p-2.5 dark:border-zinc-800 dark:bg-zinc-900/80';
+
+            const num = document.createElement('span');
+            num.className = 'flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-zinc-200 text-[11px] font-bold text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300';
+            num.textContent = idx + 1;
+
+            const label = document.createElement('span');
+            label.className = 'min-w-0 flex-1 truncate text-sm font-semibold text-zinc-900 dark:text-zinc-100';
+            label.textContent = item;
+            label.title = item;
+
+            const actions = document.createElement('div');
+            actions.className = 'flex shrink-0 items-center gap-1';
+
+            // Tombol salin & hapus khusus item ini
+            const copyBtn = document.createElement('button');
+            copyBtn.type = 'button';
+            copyBtn.title = 'Salin & Hapus item ini';
+            copyBtn.className = 'flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-700 transition hover:bg-emerald-500/25 active:scale-90 dark:text-emerald-400';
+            copyBtn.innerHTML = '<svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2"/></svg>';
+            copyBtn.onclick = () => copyAndRemoveByIndex(idx);
+
+            // Tombol pindah ke atas
+            if (idx > 0) {
+              const topBtn = document.createElement('button');
+              topBtn.type = 'button';
+              topBtn.title = 'Pindah ke paling atas';
+              topBtn.className = 'flex h-8 w-8 items-center justify-center rounded-lg bg-zinc-200/70 text-zinc-600 transition hover:bg-zinc-300 active:scale-90 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700';
+              topBtn.innerHTML = '<svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M5 10l7-7m0 0l7 7m-7-7v18"/></svg>';
+              topBtn.onclick = () => {
+                const [picked] = state.queue.splice(idx, 1);
+                state.queue.unshift(picked);
+                saveState();
+                renderMainView();
+                renderLists();
+                showToast(`"${shortText(picked, 20)}" dipindah ke atas`);
+              };
+              actions.appendChild(topBtn);
+            }
+
+            // Tombol hapus
+            const delBtn = document.createElement('button');
+            delBtn.type = 'button';
+            delBtn.title = 'Hapus item';
+            delBtn.className = 'flex h-8 w-8 items-center justify-center rounded-lg bg-red-500/10 text-red-600 transition hover:bg-red-500/20 active:scale-90 dark:text-red-400';
+            delBtn.innerHTML = '<svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>';
+            delBtn.onclick = () => {
+              const [removed] = state.queue.splice(idx, 1);
+              saveState();
+              renderMainView();
+              renderLists();
+              showToast(`"${shortText(removed, 20)}" dihapus`);
+            };
+
+            actions.appendChild(copyBtn);
+            actions.appendChild(delBtn);
+
+            row.appendChild(num);
+            row.appendChild(label);
+            row.appendChild(actions);
+            queueContainer.appendChild(row);
+          });
+        }
+
+        // Render Riwayat Selesai
+        const historyContainer = $('historyListContainer');
+        historyContainer.innerHTML = '';
+
+        if (state.history.length === 0) {
+          historyContainer.innerHTML = '<div class="rounded-2xl border border-dashed border-zinc-200 p-6 text-center text-xs font-medium text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">Belum ada riwayat item yang disalin.</div>';
+        } else {
+          state.history.forEach((entry, idx) => {
+            const row = document.createElement('div');
+            row.className = 'flex items-center gap-2 rounded-2xl border border-zinc-200 bg-zinc-50 p-2.5 dark:border-zinc-800 dark:bg-zinc-900/80';
+
+            const info = document.createElement('div');
+            info.className = 'min-w-0 flex-1';
+
+            const label = document.createElement('div');
+            label.className = 'truncate text-sm font-semibold text-zinc-800 dark:text-zinc-200';
+            label.textContent = entry.text;
+            label.title = entry.text;
+
+            const time = document.createElement('div');
+            time.className = 'text-[10px] font-medium text-zinc-400';
+            time.textContent = `Disalin pukul ${entry.time}`;
+
+            info.appendChild(label);
+            info.appendChild(time);
+
+            const actions = document.createElement('div');
+            actions.className = 'flex shrink-0 items-center gap-1';
+
+            const recopyBtn = document.createElement('button');
+            recopyBtn.type = 'button';
+            recopyBtn.title = 'Salin lagi';
+            recopyBtn.className = 'rounded-lg bg-zinc-200/80 px-2.5 py-1.5 text-[11px] font-bold text-zinc-700 transition hover:bg-zinc-300 active:scale-95 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700';
+            recopyBtn.textContent = 'Salin';
+            recopyBtn.onclick = async () => {
+              const ok = await copyToClipboard(entry.text);
+              if (ok) showToast(`"${shortText(entry.text, 20)}" disalin ulang`);
+              else showToast('Gagal menyalin otomatis. Coba izinkan akses clipboard.', true);
+            };
+
+            const restoreBtn = document.createElement('button');
+            restoreBtn.type = 'button';
+            restoreBtn.title = 'Kembalikan ke antrean';
+            restoreBtn.className = 'flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-700 transition hover:bg-emerald-500/25 active:scale-90 dark:text-emerald-400';
+            restoreBtn.innerHTML = '<svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6"/></svg>';
+            restoreBtn.onclick = () => {
+              state.history.splice(idx, 1);
+              state.queue.unshift(entry.text);
+              saveState();
+              renderMainView();
+              renderLists();
+              showToast(`"${shortText(entry.text, 20)}" dikembalikan`);
+            };
+
+            actions.appendChild(recopyBtn);
+            actions.appendChild(restoreBtn);
+
+            row.appendChild(info);
+            row.appendChild(actions);
+            historyContainer.appendChild(row);
+          });
+        }
+      }
+
+      // Aksi utama: Salin & Hapus item paling atas
+      async function handleCopyAndRemoveTop() {
+        if (isProcessingTap || state.queue.length === 0) return;
+        isProcessingTap = true;
+
+        const targetText = state.queue[0];
+        const copied = await copyToClipboard(targetText);
+
+        if (!copied) {
+          showToast('Browser memblokir salin otomatis. Coba tekan manual teks di kartu.', true);
+          isProcessingTap = false;
+          return;
+        }
+
+        // Getar ringan bila didukung
+        if (navigator.vibrate) {
+          try { navigator.vibrate(25); } catch (_) {}
+        }
+
+        // Efek kilat hijau di tombol
+        const giantBtn = $('btnCopyRemove');
+        giantBtn.classList.remove('btn-flash');
+        void giantBtn.offsetWidth;
+        giantBtn.classList.add('btn-flash');
+
+        // Animasi kartu keluar cepat
+        const card = $('activeItemCard');
+        card.classList.remove('anim-pop-in');
+        card.classList.add('anim-slide-out');
+
+        // Pindahkan dari antrean ke riwayat
+        state.queue.shift();
+        state.history.unshift({ text: targetText, time: getTimeString() });
+        saveState();
+
+        showToast(`"${shortText(targetText, 24)}" disalin & dihapus`);
+
+        setTimeout(() => {
+          card.classList.remove('anim-slide-out');
+          renderMainView();
+          if (state.queue.length > 0) {
+            card.classList.add('anim-pop-in');
+          }
+          isProcessingTap = false;
+        }, 175);
+      }
+
+      // Salin & Hapus item berdasarkan index (dari Tab Daftar)
+      async function copyAndRemoveByIndex(idx) {
+        if (idx < 0 || idx >= state.queue.length) return;
+        const targetText = state.queue[idx];
+        const copied = await copyToClipboard(targetText);
+        if (!copied) {
+          showToast('Browser memblokir salin otomatis.', true);
+          return;
+        }
+        state.queue.splice(idx, 1);
+        state.history.unshift({ text: targetText, time: getTimeString() });
+        saveState();
+        renderMainView();
+        renderLists();
+        showToast(`"${shortText(targetText, 24)}" disalin & dihapus`);
+      }
+
+      // Undo item terakhir ke paling atas antrean
+      function handleUndo() {
+        if (state.history.length === 0) return;
+        const last = state.history.shift();
+        state.queue.unshift(last.text);
+        saveState();
+        renderMainView();
+        if (activeTab === 'daftar') renderLists();
+        showToast(`"${shortText(last.text, 22)}" dikembalikan ke atas`);
+      }
+
+      // Event Listeners
+      function bindEvents() {
+        // Tema
+        $('themeToggle').addEventListener('click', () => {
+          state.theme = state.theme === 'dark' ? 'light' : 'dark';
+          applyTheme();
+          saveState();
+        });
+
+        // Navigasi Tab
+        document.querySelectorAll('.tab-btn').forEach((btn) => {
+          btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+        });
+
+        // Sub-tab Daftar
+        $('subTabQueue').addEventListener('click', () => switchSubTab('queue'));
+        $('subTabHistory').addEventListener('click', () => switchSubTab('history'));
+
+        // Tombol Raksasa & Sekunder
+        $('btnCopyRemove').addEventListener('click', handleCopyAndRemoveTop);
+        $('btnUndo').addEventListener('click', handleUndo);
+
+        $('btnRecopyLast').addEventListener('click', async () => {
+          if (state.history.length === 0) return;
+          const last = state.history[0].text;
+          const ok = await copyToClipboard(last);
+          if (ok) showToast(`"${shortText(last, 22)}" disalin ulang`);
+          else showToast('Gagal menyalin ulang.', true);
+        });
+
+        $('btnSkip').addEventListener('click', () => {
+          if (state.queue.length < 2) return;
+          const skipped = state.queue.shift();
+          state.queue.push(skipped);
+          saveState();
+          renderMainView();
+          showToast(`"${shortText(skipped, 20)}" dipindah ke bawah`);
+        });
+
+        // Empty state buttons
+        $('btnGoInput').addEventListener('click', () => switchTab('input'));
+        $('btnRepeatHistory').addEventListener('click', () => {
+          if (state.history.length === 0) return;
+          const restored = state.history.map((h) => h.text).reverse();
+          state.queue = [...restored, ...state.queue];
+          state.history = [];
+          state.totalInitial = state.queue.length;
+          saveState();
+          renderMainView();
+          showToast(`${restored.length} item diulang ke antrean`);
+        });
+
+        $('btnLoadDemo').addEventListener('click', () => {
+          state.queue = ['budi', 'raya', 'ibnu'];
+          state.history = [];
+          state.totalInitial = 3;
+          saveState();
+          renderMainView();
+          showToast('Data contoh dimuat! Siap dicoba');
+        });
+
+        // Input & File .txt
+        $('fileInput').addEventListener('change', (e) => {
+          const file = e.target.files && e.target.files[0];
+          if (!file) return;
+          const reader = new FileReader();
+          reader.onload = (ev) => {
+            $('rawTextInput').value = ev.target.result || '';
+            $('fileNameInfo').textContent = `File dimuat: ${file.name}`;
+            $('fileNameInfo').classList.remove('hidden');
+            updateDetectedCount();
+            showToast(`File "${shortText(file.name, 20)}" siap dicek`);
+          };
+          reader.onerror = () => showToast('Gagal membaca file .txt', true);
+          reader.readAsText(file, 'UTF-8');
+          e.target.value = '';
+        });
+
+        $('rawTextInput').addEventListener('input', updateDetectedCount);
+        $('optClean').addEventListener('change', updateDetectedCount);
+        $('optDedupe').addEventListener('change', updateDetectedCount);
+
+        document.querySelectorAll('.sep-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            state.separator = btn.dataset.sep;
+            updateSepButtons();
+            updateDetectedCount();
+            saveState();
+          });
+        });
+
+        $('btnAppendQueue').addEventListener('click', () => {
+          const items = parseInputText($('rawTextInput').value);
+          if (items.length === 0) {
+            showToast('Belum ada data yang valid untuk ditambahkan.', true);
+            return;
+          }
+          state.queue.push(...items);
+          state.totalInitial = state.queue.length + state.history.length;
+          saveState();
+          $('rawTextInput').value = '';
+          $('fileNameInfo').classList.add('hidden');
+          updateDetectedCount();
+          renderMainView();
+          switchTab('salin');
+          showToast(`${items.length} item ditambahkan ke antrean`);
+        });
+
+        $('btnReplaceQueue').addEventListener('click', () => {
+          const items = parseInputText($('rawTextInput').value);
+          if (items.length === 0) {
+            showToast('Belum ada data yang valid untuk dimasukkan.', true);
+            return;
+          }
+
+          const doReplace = () => {
+            state.queue = items;
+            state.history = [];
+            state.totalInitial = items.length;
+            saveState();
+            $('rawTextInput').value = '';
+            $('fileNameInfo').classList.add('hidden');
+            updateDetectedCount();
+            renderMainView();
+            switchTab('salin');
+            showToast(`Antrean diganti dengan ${items.length} item`);
+          };
+
+          if (state.queue.length > 0) {
+            openConfirm(
+              'Ganti Semua Antrean?',
+              `Antrean lama (${state.queue.length} item) akan diganti dengan ${items.length} item baru.`,
+              doReplace
+            );
+          } else {
+            doReplace();
+          }
+        });
+
+        // Pencarian & Bersihkan Antrean
+        $('searchQueueInput').addEventListener('input', renderLists);
+
+        $('btnClearQueue').addEventListener('click', () => {
+          if (state.queue.length === 0) return;
+          openConfirm(
+            'Bersihkan Antrean?',
+            `Hapus semua ${state.queue.length} item yang masih tersisa di antrean?`,
+            () => {
+              state.queue = [];
+              state.totalInitial = state.history.length;
+              saveState();
+              renderMainView();
+              renderLists();
+              showToast('Antrean dibersihkan');
+            }
+          );
+        });
+
+        // Riwayat actions
+        $('btnRestoreAllHistory').addEventListener('click', () => {
+          if (state.history.length === 0) return;
+          const restored = state.history.map((h) => h.text).reverse();
+          state.queue = [...restored, ...state.queue];
+          state.history = [];
+          state.totalInitial = state.queue.length;
+          saveState();
+          renderMainView();
+          renderLists();
+          showToast(`${restored.length} item dikembalikan ke antrean`);
+        });
+
+        $('btnDownloadRemaining').addEventListener('click', () => {
+          if (state.queue.length === 0) {
+            showToast('Tidak ada sisa antrean untuk diunduh.', true);
+            return;
+          }
+          const blob = new Blob([state.queue.join('\n')], { type: 'text/plain;charset=utf-8' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `sisa-antrean-${state.queue.length}.txt`;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          URL.revokeObjectURL(url);
+          showToast('File sisa antrean (.txt) diunduh');
+        });
+
+        // Modal Konfirmasi
+        $('confirmCancelBtn').addEventListener('click', closeConfirm);
+        $('confirmOkBtn').addEventListener('click', () => {
+          const cb = confirmCallback;
+          closeConfirm();
+          if (typeof cb === 'function') cb();
+        });
+        $('confirmModal').addEventListener('click', (e) => {
+          if (e.target === $('confirmModal')) closeConfirm();
+        });
+
+        // Shortcut keyboard untuk laptop
+        document.addEventListener('keydown', (e) => {
+          const tag = (e.target.tagName || '').toLowerCase();
+          const isTyping = tag === 'input' || tag === 'textarea' || e.target.isContentEditable;
+          if (isTyping) return;
+
+          if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+            e.preventDefault();
+            handleUndo();
+            return;
+          }
+
+          if (activeTab === 'salin' && (e.code === 'Space' || e.code === 'Enter')) {
+            if (!$('confirmModal').classList.contains('hidden')) return;
+            e.preventDefault();
+            handleCopyAndRemoveTop();
+          }
+        });
+      }
+
+      // Inisialisasi aplikasi
+      loadState();
+      applyTheme();
+      updateSepButtons();
+      bindEvents();
+      switchSubTab('queue');
+      renderMainView();
+      switchTab('salin');
+    })();
+  </script>
+</body>
+</html>
